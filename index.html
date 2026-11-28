@@ -141,6 +141,12 @@
     .side .spacer{display:none}
     .main{padding:22px 16px 40px}
   }
+
+  .category-guide{width:min(720px,calc(100vw - 24px));max-height:85dvh;box-sizing:border-box;border:1px solid #ccc;border-radius:18px;padding:24px;color:#20352d;background:#fff;overflow:auto;font-size:16px;line-height:1.5}
+  .category-guide::backdrop{background:rgba(0,0,0,.65)}
+  .guide-top{display:flex;align-items:center;justify-content:space-between;gap:16px;position:sticky;top:-24px;background:#fff;padding:12px 0;z-index:1}
+  .guide-top h2{margin:0;font-size:24px}.guide-top button,.guide-help{cursor:pointer;padding:8px 12px;border:1px solid #9bb1a6;border-radius:8px;background:#f0f5f2;color:#20352d;font:inherit}
+  .guide-help{font-size:14px;margin-top:8px}.category-guide details{border-top:1px solid #dce5df;padding:12px 0}.category-guide summary{cursor:pointer;font-weight:600}.category-guide details p{margin:8px 0 0}.guide-examples{padding-left:22px}.guide-note{background:#f0f5f2;padding:14px;border-radius:10px}
 </style>
 </head>
 <body>
@@ -171,6 +177,7 @@
       <button class="nav" data-view="patrimonio">Patrimonio</button>
       <button class="nav" data-view="reporte">Reporte</button>
       <div class="spacer"></div>
+      <button class="nav" id="btnGuia" type="button">Guía de categorías</button>
       <button class="nav" id="btnRecargar">Actualizar</button>
       <button class="nav salir" id="btnSalir">Salir</button>
     </aside>
@@ -263,7 +270,7 @@
         <div class="form-row"><label>Tipo</label><select id="fTipo"><option value="Gasto">Gasto</option><option value="Ingreso">Ingreso</option><option value="Pago">Pago de tarjeta</option></select></div>
         <div class="form-row"><label>Fecha</label><input type="date" id="fFecha" /></div>
         <div class="form-row"><label>Monto</label><input type="number" id="fMonto" min="0.01" step="0.01" inputmode="decimal" placeholder="0" /></div>
-        <div class="form-row" id="rowCat"><label>Categoría</label><select id="fCat"></select></div>
+        <div class="form-row" id="rowCat"><label>Categoría</label><select id="fCat"></select><button class="guide-help" id="btnGuiaForm" type="button">¿Dónde va este gasto?</button></div>
         <div class="form-row"><label id="lblDetalle">Comercio</label><input type="text" id="fComercio" placeholder="Ej. Oxxo" /></div>
         <div class="form-row"><label>Cuenta / Tarjeta</label><select id="fCuenta"></select></div>
         <div class="form-row hidden" id="rowOrigen"><label>Origen (de dónde sale el dinero)</label><select id="fOrigen"></select></div>
@@ -276,6 +283,37 @@
       </div>
     </div>
   </div>
+
+
+  <dialog class="category-guide" id="categoryGuide" aria-labelledby="guideTitle">
+    <div class="guide-top"><h2 id="guideTitle">Guía de categorías</h2><button id="closeGuide" type="button" autofocus>Cerrar guía</button></div>
+    <p><strong>Elige por lo que compraste, no por la tienda ni por la app.</strong> Toca una categoría para ver qué incluye.</p>
+<details><summary>RESTAURANTES Y CAFES</summary><p>Comida preparada y café consumidos fuera de casa. No incluye bares ni pedidos a domicilio.</p></details>
+<details><summary>COMIDA A DOMICILIO</summary><p>Comida preparada por Uber Eats, Rappi o entrega del restaurante. Súper por app va en SUPER.</p></details>
+<details><summary>SUPER</summary><p>Despensa, alimentos, bebidas y consumibles para casa, comprados en tienda o por app.</p></details>
+<details><summary>BARES Y ANTROS</summary><p>Salidas a bares, antros, copas y consumo de esa salida.</p></details>
+<details><summary>CINE Y ENTRETENIMIENTO</summary><p>Cine (boletos y dulcería), conciertos, museos, espectáculos y videojuegos.</p></details>
+<details><summary>COMPRAS</summary><p>Ropa, electrónicos, accesorios y compras personales. La tienda o app no define la categoría.</p></details>
+<details><summary>HOGAR</summary><p>Renta, mantenimiento, reparaciones, muebles y equipamiento de vivienda.</p></details>
+<details><summary>LIMPIEZA</summary><p>Pago a personas o servicios de limpieza de casa. Productos domésticos van en SUPER.</p></details>
+<details><summary>SERVICIOS</summary><p>Luz, agua, gas doméstico, internet y telefonía.</p></details>
+<details><summary>TRANSPORTE Y AUTO</summary><p>Gasolina, Uber de traslado, taxis, casetas, estacionamiento, taller, lavado y mensualidad del coche.</p></details>
+<details><summary>DEPORTE Y CLASES</summary><p>Pádel, tenis, gimnasio, canchas, clases y actividades deportivas.</p></details>
+<details><summary>SALUD Y CUIDADO PERSONAL</summary><p>Consultas, medicinas, nutrióloga, estudios, higiene y cuidado personal.</p></details>
+<details><summary>SUSCRIPCIONES</summary><p>Apps, software, streaming, membresías y planes como Rappi Pro.</p></details>
+<details><summary>VIAJES</summary><p>Vuelos, hospedaje y gastos del viaje. Anota el destino en el concepto; Miami y NYC se agrupan aquí.</p></details>
+<details><summary>ARSODECK</summary><p>Gastos del negocio pagados por ti. Mantener aquí aunque sean comida, transporte o servicios.</p></details>
+<details><summary>COMISIONES E INTERESES</summary><p>Comisiones, anualidades, penalizaciones e intereses bancarios. Pagar tarjeta usa Tipo = Pago.</p></details>
+<details><summary>OTROS GASTOS</summary><p>Solo gastos excepcionales o todavía sin identificar; escribir concepto claro para revisarlos.</p></details>
+<h3>Ejemplos rápidos</h3><ul class="guide-examples">
+<li>Hamburguesas por Rappi → <strong>Comida a domicilio</strong>.</li>
+<li>Despensa por Rappi → <strong>Súper</strong>; medicina por Rappi → <strong>Salud y cuidado personal</strong>.</li>
+<li>Uber para moverte → <strong>Transporte y auto</strong>.</li>
+<li>Cinépolis, boletos y palomitas → <strong>Cine y entretenimiento</strong>.</li>
+<li>Dinero a las señoras para despensa → <strong>Súper</strong>; su pago por limpiar → <strong>Limpieza</strong>.</li></ul>
+<p class="guide-note"><strong>Para evitar cruces:</strong> si es del negocio, usa Arsodeck. Si es personal y forma parte de un viaje, usa Viajes y escribe el destino en el concepto. Para los demás gastos, elige su categoría específica.</p>
+<p class="guide-note"><strong>Pagar una tarjeta no es un gasto nuevo.</strong> En el dashboard elige Tipo: Pago de tarjeta. El atajo Registrar gasto es para compras. Si las compras de Japón ya están registradas, no vuelvas a registrar sus mensualidades como gastos. Los intereses y comisiones sí van por separado.</p>
+  </dialog>
 
 <script>
   const ENDPOINT = "https://script.google.com/macros/s/AKfycbwR9QnCagqVkxsLkg_ntojXqd9FLDzbvmtCp1htATCTRvxyZ19W1BphkEXzdz_MOJwa/exec";
@@ -646,6 +684,9 @@
     }catch(err){ setFStatus('No se pudo conectar.','error'); }
     finally{ $('fGuardar').disabled=false; }
   }
+
+  ['btnGuia','btnGuiaForm'].forEach(id=>$(id).addEventListener('click',()=>{$('categoryGuide').showModal();$('categoryGuide').scrollTop=0;}));
+  $('closeGuide').addEventListener('click',()=>$('categoryGuide').close());
 
   $('toggle').addEventListener('click',()=>{const i=$('clave');const v=i.type==='password';i.type=v?'text':'password';$('toggle').textContent=v?'Ocultar':'Ver';i.focus();});
   $('btnEntrar').addEventListener('click',entrar);
