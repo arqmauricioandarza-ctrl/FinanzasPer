@@ -175,6 +175,14 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
 @media(prefers-reduced-transparency:reduce){body.liquid .side,body.liquid .panel,body.liquid .kpi,body.liquid .card-login{background:#304752;backdrop-filter:none;-webkit-backdrop-filter:none}}
 
 @media(max-width:440px){body.liquid .panel .kpis,body.liquid #patKpis{grid-template-columns:1fr}body.liquid .kpi .k-val{font-size:24px;overflow-wrap:normal;white-space:nowrap}}
+
+  .budget-progress{margin-top:10px;min-width:145px;max-width:260px}
+  .budget-progress-track{height:7px;border-radius:10px;background:rgba(160,180,190,.22);overflow:hidden}
+  .budget-progress-fill{height:100%;border-radius:10px;background:var(--accent)}
+  .budget-progress-label{display:block;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);margin-top:6px;line-height:1.4}
+  .budget-progress.warn .budget-progress-fill{background:var(--amber)}
+  .budget-progress.over .budget-progress-fill{background:var(--red)}
+  .budget-progress.over .budget-progress-label{color:#ffb6ae}
 </style>
 </head>
 <body class="liquid">
@@ -526,12 +534,21 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
     const previsto=rows.reduce((a,r)=>a+r.plan,0),proyectado=rows.reduce((a,r)=>a+r.proyectado,0),gastado=ms.reduce((a,m)=>a+m.monto,0);
     return {...p,rows,previsto,proyectado,gastado,margen:p.presupuesto-proyectado};
   }
+  function progresoPresupuesto(r){
+    if(r.nombre==='Ahorro para viajes')return '<span class="budget-progress-label">Reserva de ahorro · no es gasto</span>';
+    const porcentaje=r.plan>0?r.actual/r.plan*100:null;
+    const texto=porcentaje===null?(r.actual>0?'Gasto sin presupuesto':'Sin presupuesto'):porcentaje.toLocaleString('es-MX',{maximumFractionDigits:1})+'% gastado';
+    const exceso=r.actual>r.plan?r.actual-r.plan:0;
+    const estado=exceso>0?'over':porcentaje>=90?'warn':'';
+    const ancho=porcentaje===null?(r.actual>0?100:0):Math.max(0,Math.min(100,porcentaje));
+    return `<div class="budget-progress ${estado}"><div class="budget-progress-track" role="progressbar" aria-label="${textoSeguro(r.nombre)}: ${textoSeguro(texto)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${ancho}" aria-valuetext="${textoSeguro(texto)}"><div class="budget-progress-fill" style="width:${ancho}%"></div></div><span class="budget-progress-label">${texto}${exceso>0?' · excedido '+fmt.format(exceso):''}</span></div>`;
+  }
   function fixedBudgetHTML(periodo){
     const mes=periodo==='todos'?fechaHoy().slice(0,7):periodo,p=planMesCompleto(mes);
     const k=(t,v,sub)=>`<div class="kpi"><div class="k-label">${t}</div><div class="k-val">${fmt.format(v)}</div><div class="k-sub">${sub}</div></div>`;
     return `<h2>Lo que necesitas reservar para el mes</h2><div class="sub">${labelMes(mes)} · gastos fijos, habituales y reservas</div><div class="kpis">${k('Presupuesto mensual',p.presupuesto,'Tu límite personal')}${k('Mes completo estimado',p.proyectado,'Lo gastado + lo que todavía debes reservar')}${k('Margen provisional para extras',p.margen,p.margen<0?'Las reservas exceden tu presupuesto':'Antes de deudas anteriores y reservas sin confirmar')}</div>
       <div class="note"><b>${p.margen<0?'El plan actual rebasa el límite.':'Este margen todavía es provisional.'}</b> Incluye las reservas anteriores de restaurantes, otros gastos y ahorro para viajes. Falta confirmar colegiatura u otros pagos del IPADE y mensualidades anteriores pendientes. No lo tomes todavía como autorización para comprar una computadora.</div>
-      <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Concepto</th><th class="r">Previsto</th><th class="r">Gastado</th><th class="r">Falta reservar</th><th>Base de cálculo</th></tr></thead><tbody>${p.rows.map(r=>`<tr><td>${r.nombre}</td><td class="r mono">${fmt.format(r.plan)}</td><td class="r mono">${r.nombre==='Ahorro para viajes'?'—':fmt.format(r.actual)}</td><td class="r mono">${fmt.format(r.restante)}</td><td>${r.nota}<br><small>${r.fuente}</small></td></tr>`).join('')}</tbody></table></div>
+      <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Concepto</th><th class="r">Previsto</th><th class="r">Gastado</th><th class="r">Falta reservar</th><th>Base de cálculo</th></tr></thead><tbody>${p.rows.map(r=>`<tr><td>${r.nombre}${progresoPresupuesto(r)}</td><td class="r mono">${fmt.format(r.plan)}</td><td class="r mono">${r.nombre==='Ahorro para viajes'?'—':fmt.format(r.actual)}</td><td class="r mono">${fmt.format(r.restante)}</td><td>${r.nota}<br><small>${r.fuente}</small></td></tr>`).join('')}</tbody></table></div>
       <div class="footnote">No se suman gastos y presupuesto dos veces: cada partida usa el mayor entre lo previsto y lo ya gastado. Los pagos de tarjeta no son nuevas compras; sus saldos se muestran aparte. Las deudas de otros meses pueden requerir dinero adicional aunque este presupuesto cierre. Arso y Neuragate quedan fuera de esta estimación personal.</div>
       <div class="footnote">Mercedes: última mensualidad prevista ${labelMes(p.fin)}, contando marzo de 2026 como la primera de ${p.plazo}. Limpieza se reserva por viernes real. Súper solo cubre semanas en casa; ajusta las semanas fuera según tu estancia. El ahorro para viajes sigue reservado completo hasta confirmar si lo mantienes.</div>`;
   }
