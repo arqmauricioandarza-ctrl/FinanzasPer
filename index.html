@@ -212,6 +212,7 @@
           <div class="tbl-wrap"><table id="resCuentas"></table></div>
           <div class="footnote">Tarjetas incluye crédito y débito. Las transferencias y las cuentas sin clasificar se muestran por separado. Los pagos de tarjeta no se vuelven a contar como gastos.</div>
         </div>
+        <div class="panel" id="resAhorro"></div>
         <div class="panel" id="resPlanTarjetas"></div>
         <div class="kpis" id="resKpis"></div>
         <div class="panel"><h2>Gasto total por mes</h2><div class="chart" id="chart"></div></div>
@@ -269,14 +270,15 @@
     <div class="modal-bg hidden" id="modalBg">
       <div class="modal">
         <h3>Registrar movimiento</h3><p class="sub">Monto, concepto, categoría y cuenta. La fecha de hoy ya está lista.</p>
-        <div class="form-row"><label>Tipo</label><select id="fTipo"><option value="Gasto">Gasto</option><option value="Ingreso">Ingreso</option><option value="Pago">Pago de tarjeta</option></select></div>
+        <div class="form-row"><label>Tipo</label><select id="fTipo"><option value="Gasto">Gasto</option><option value="Ingreso">Ingreso</option><option value="Pago">Pago de tarjeta</option><option value="Ahorro">Apartar ahorro / invertir</option><option value="Retiro de ahorro">Retirar ahorro para gastar</option><option value="Traspaso">Traspaso entre mis cuentas</option></select></div>
         <div class="form-row"><label>Fecha</label><input type="date" id="fFecha" /></div>
         <div class="form-row"><label>Monto</label><input type="number" id="fMonto" min="0.01" step="0.01" inputmode="decimal" placeholder="0" /></div>
         <div class="form-row" id="rowCat"><label>Categoría</label><select id="fCat"></select><button class="guide-help" id="btnGuiaForm" type="button">¿Dónde va este gasto?</button></div>
         <div class="form-row"><label id="lblDetalle">Comercio</label><input type="text" id="fComercio" placeholder="Ej. Oxxo" /></div>
-        <div class="form-row"><label>Cuenta / Tarjeta</label><select id="fCuenta"></select></div>
+        <div class="form-row"><label id="lblCuenta">Cuenta / Tarjeta</label><select id="fCuenta"></select></div>
         <div class="form-row hidden" id="rowOrigen"><label>Origen (de dónde sale el dinero)</label><select id="fOrigen"></select></div>
         <div class="form-row"><label>Nota (opcional)</label><input type="text" id="fNota" /></div>
+        <div class="footnote" id="fAyuda"></div>
         <div class="modal-status" id="fStatus"></div>
         <div class="modal-actions">
           <button class="btn-cancel" id="fCancel">Cancelar</button>
@@ -427,9 +429,9 @@
     if(orden.length){
       const rows=orden.map(m=>{
         const t=m.tipo.toLowerCase();
-        let tag='';if(t==='ingreso')tag=' <span class="tag ing">ingreso</span>';else if(t==='pago')tag=' <span class="tag pago">pago</span>';
+        let tag=t==='gasto'?'':` <span class="tag ${t==='ingreso'?'ing':'pago'}">${textoSeguro(m.tipo)}</span>`;
         const desc = t==='pago' ? (m.comercio||('Pago '+m.cuenta)) : (m.comercio||'—');
-        const concepto = t==='pago' ? (m.origen?('desde '+m.origen):'') : m.cat;
+        const concepto = t==='gasto'?m.cat:(m.origen?('desde '+textoSeguro(m.origen)):'');
         const montoTxt=(t==='ingreso'?'+ ':'')+fmt.format(m.monto);
         const col=t==='ingreso'?'color:var(--green)':(t==='pago'?'color:var(--blue)':'');
         return `<tr><td>${fechaCorta(m.fecha)}</td><td>${concepto}${tag}</td><td>${desc}</td><td><span class="tag">${m.cuenta||'—'}</span></td><td class="r mono" style="${col}">${montoTxt}</td></tr>`;
@@ -488,7 +490,38 @@
     });
     return {grupos,cuentas:[...cuentas.values()].sort((a,b)=>b.total-a.total),total:Object.values(grupos).reduce((a,b)=>a+b,0)};
   }
+  function resumenAhorro(periodo){
+    const ms=getMovs().filter(m=>periodo==='todos'||m.mes===periodo);
+    const inversiones=new Set(getPatrimonio().rows.filter(p=>/inversi[oó]n|crypto/i.test(p.tipo)).map(p=>p.lugar));
+    const creditos=new Set(getTarjetas().filter(esCredito).map(t=>t.nombre));
+    const aportaciones=ms.filter(m=>esTipo(m,'ahorro')||(esTipo(m,'ingreso')&&inversiones.has(m.cuenta)));
+    const ingresos=ms.filter(m=>esTipo(m,'ingreso')),retiros=ms.filter(m=>esTipo(m,'retiro de ahorro'));
+    const sum=xs=>xs.reduce((a,m)=>a+m.monto,0);
+    const invertido=sum(aportaciones.filter(m=>inversiones.has(m.cuenta)));
+    const reservado=sum(aportaciones.filter(m=>!inversiones.has(m.cuenta)));
+    const salidas=sum(ms.filter(m=>esTipo(m,'pago')||(esTipo(m,'gasto')&&!creditos.has(m.cuenta)&&m.cuenta!=='Santander Fiesta Rewards')));
+    const neto=invertido+reservado-sum(retiros),entradas=sum(ingresos);
+    return {ms,aportaciones,ingresos,retiros,invertido,reservado,neto,entradas,salidas,retiro:sum(retiros),flujo:entradas-salidas-neto};
+  }
+  function renderAhorro(){
+    const periodo=$('resMes').value,a=resumenAhorro(periodo),hayIngresos=a.ingresos.length>0;
+    const aportes=getMovs().filter(m=>esTipo(m,'ahorro')||(esTipo(m,'ingreso')&&getPatrimonio().rows.some(p=>p.lugar===m.cuenta&&/inversi[oó]n|crypto/i.test(p.tipo)))).sort((a,b)=>fechaOrden(b.fecha)-fechaOrden(a.fecha));
+    const ultima=aportes[0];
+    const meses=[...new Set(getMovs().filter(m=>['ingreso','ahorro','retiro de ahorro'].includes(m.tipo.toLowerCase())).map(m=>m.mes).filter(m=>/^\d{4}-\d{2}$/.test(m)))].sort().reverse();
+    const kpi=(t,v,sub)=>`<div class="kpi"><div class="k-label">${t}</div><div class="k-val">${v}</div><div class="k-sub">${sub}</div></div>`;
+    const registros=a.ms.filter(m=>['ingreso','ahorro','retiro de ahorro','traspaso'].includes(m.tipo.toLowerCase())).sort((a,b)=>fechaOrden(b.fecha)-fechaOrden(a.fecha));
+    $('resAhorro').innerHTML=`<div class="topbar"><div><h2>Ingresos, ahorro e inversión</h2><div class="sub">${periodo==='todos'?'Todo el historial registrado':labelMes(periodo)} · usa el selector de arriba</div></div><button class="addbtn" id="btnIngreso">+ Registrar entrada o ahorro</button></div>
+      ${!hayIngresos?'<div class="note">Todavía no hay ingresos registrados en este periodo. No significa que no hayas recibido dinero: el seguimiento se completa con las entradas que reportes.</div>':''}
+      <div class="kpis">${kpi('Dinero recibido',hayIngresos?fmt.format(a.entradas):'—','Entradas nuevas; excluye traspasos propios')}${kpi('Aportado a inversiones',fmt.format(a.invertido),'Finamex, GBM, Ledger y otras inversiones')}${kpi('Ahorro apartado',fmt.format(a.reservado),'Reservado expresamente; no efectivo para gastar')}${kpi('Retirado del ahorro',fmt.format(a.retiro),'Dinero recuperado para usarlo')}${kpi('Ahorro neto del periodo',fmt.format(a.neto),hayIngresos&&a.entradas>0?(a.neto/a.entradas*100).toFixed(1)+'% de tus ingresos registrados':'Aportaciones menos retiros')}</div>
+      <div class="note">${ultima?'Última aportación registrada: <b>'+fechaCorta(ultima.fecha)+' '+ultima.fecha.slice(0,4)+'</b> · '+textoSeguro(ultima.cuenta)+' · '+fmt.format(ultima.monto):'Aún no hay aportaciones registradas.'} · ${a.aportaciones.length} aportaciones en el periodo.</div>
+      <div class="footnote">Salidas pagadas: ${fmt.format(a.salidas)} (efectivo, débito, transferencias y pagos de tarjetas; excluye compras a crédito aún por pagar). ${hayIngresos?'Entradas menos salidas y ahorro neto: '+fmt.format(a.flujo)+'.':'El flujo se mostrará al registrar ingresos.'} Es un flujo de movimientos registrados, no tu saldo disponible: no incluye dinero inicial ni pendientes de pago.</div>
+      <h3>Historial mensual</h3><div class="tbl-wrap"><table><thead><tr><th>Mes</th><th class="r">Ingresos</th><th class="r">Inversión</th><th class="r">Ahorro apartado</th><th class="r">Retiros</th><th class="r">Ahorro neto</th><th class="r">Aportaciones</th></tr></thead><tbody>${meses.length?meses.map(m=>{const r=resumenAhorro(m);return `<tr><td>${labelMes(m)}</td><td class="r mono">${r.ingresos.length?fmt.format(r.entradas):'Sin registrar'}</td><td class="r mono">${fmt.format(r.invertido)}</td><td class="r mono">${fmt.format(r.reservado)}</td><td class="r mono">${fmt.format(r.retiro)}</td><td class="r mono">${fmt.format(r.neto)}</td><td class="r mono">${r.aportaciones.length}</td></tr>`;}).join(''):'<tr><td colspan="7" class="empty">Aquí aparecerá cuánto ahorras cada mes.</td></tr>'}</tbody></table></div>
+      <h3>Entradas y destinos del periodo</h3><div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Origen</th><th>Destino</th><th class="r">Monto</th></tr></thead><tbody>${registros.length?registros.map(m=>`<tr><td>${fechaCorta(m.fecha)}</td><td>${textoSeguro(m.tipo)}</td><td>${textoSeguro(m.comercio)}</td><td>${textoSeguro(m.origen||'—')}</td><td>${textoSeguro(m.cuenta)}</td><td class="r mono">${fmt.format(m.monto)}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Sin entradas ni movimientos de ahorro registrados.</td></tr>'}</tbody></table></div>
+      <div class="footnote">Invertir o apartar ahorro no es un gasto. Mover ahorro existente entre cuentas usa Traspaso y no aumenta las aportaciones. Los saldos de patrimonio se actualizan solo cuando confirmas cuánto tienes; este historial no los modifica.</div>`;
+    $('btnIngreso').addEventListener('click',()=>{abrirModal();$('fTipo').value='Ingreso';ajustarFormulario();});
+  }
   function renderPagosResumen(){
+    renderAhorro();
     const periodo=$('resMes').value;const {grupos,cuentas,total}=desglosePagos(periodo);
     const nombres=['Tarjetas','Efectivo',...['Transferencias','Sin clasificar'].filter(n=>grupos[n]!==0)];
     $('resPagos').innerHTML=[...nombres,'Total del periodo'].map(n=>{
@@ -675,7 +708,17 @@
   function listaCategorias(){ const h=DATOS&&DATOS.Categorias; let c=(h&&h.length>1)?filas(h).map(r=>norm(r[0])).filter(Boolean):[]; if(!c.length)c=distinct(getMovs().filter(m=>esTipo(m,'gasto')).map(m=>m.cat)); return c; }
   function listaLugares(){ let l=getPatrimonio().rows.map(p=>p.lugar).filter(Boolean); if(!l.length)l=['Efectivo Caja Fuerte','BBVA Personal','Ledger','Binance','Vector','Finamex']; return l; }
   function setFStatus(t,c){ const e=$('fStatus'); e.textContent=t||''; e.className='modal-status'+(c?' '+c:''); }
-  function ajustarFormulario(){ const esPago=$('fTipo').value==='Pago'; $('rowOrigen').classList.toggle('hidden',!esPago); $('rowCat').classList.toggle('hidden',esPago); $('lblDetalle').textContent=esPago?'Concepto':'Comercio'; }
+  function ajustarFormulario(){
+    const tipo=$('fTipo').value, gasto=tipo==='Gasto', requiereOrigen=['Pago','Ahorro','Retiro de ahorro','Traspaso'].includes(tipo);
+    const anterior=$('fCuenta').value;
+    const cuentas=gasto?listaCuentas():tipo==='Pago'?getTarjetas().filter(esCredito).map(t=>t.nombre):listaLugares();
+    opciones($('fCuenta'),cuentas,'—'); if(cuentas.includes(anterior))$('fCuenta').value=anterior;
+    $('rowOrigen').classList.toggle('hidden',!requiereOrigen); $('rowCat').classList.toggle('hidden',!gasto);
+    $('lblDetalle').textContent=gasto?'Comercio':'Concepto';
+    $('lblCuenta').textContent=gasto?'Cuenta / Tarjeta':tipo==='Pago'?'Tarjeta que pagaste':'Destino del dinero';
+    const ayuda={Ingreso:'Dinero nuevo que recibes (por ejemplo, un retiro del negocio). Si entra directamente a una inversión, también cuenta como aportación; no la registres dos veces.',Ahorro:'Dinero que apartas de verdad para ahorrar o invertir. Efectivo para gastos diarios no es ahorro. Mover ahorro existente entre inversiones usa Traspaso.', 'Retiro de ahorro':'Dinero que sacas de tu ahorro o inversión para usarlo en gastos. No es un ingreso nuevo. Un traslado a otra inversión usa Traspaso.',Traspaso:'Mover dinero entre tus cuentas no es un ingreso, gasto ni nueva aportación al ahorro.',Pago:'Reduce el pendiente de la tarjeta sin repetir el gasto de la compra.'};
+    $('fAyuda').textContent=(ayuda[tipo]||'')+(gasto?'':' Los saldos de patrimonio se actualizan por separado.');
+  }
   function abrirModal(){
     opciones($('fCat'),listaCategorias(),'—'); opciones($('fCuenta'),listaCuentas(),'—'); opciones($('fOrigen'),listaLugares(),'—');
     $('fFecha').value=fechaHoy(); $('fMonto').value=''; $('fComercio').value=''; $('fNota').value=''; $('fTipo').value='Gasto';
@@ -690,8 +733,9 @@
     if(!cuenta){ setFStatus(tipo==='Pago'?'Elige qué tarjeta pagaste.':'Elige la cuenta o tarjeta.','error'); return; }
     if(tipo==='Gasto' && !cat){ setFStatus('Elige la categoría.','error'); return; }
     if(!$('fComercio').value.trim()){ setFStatus('Escribe el concepto del movimiento.','error'); return; }
-    if(tipo==='Pago' && !origen){ setFStatus('Elige de dónde salió el dinero.','error'); return; }
-    const fila={ Fecha:fecha, Mes:fecha.slice(0,7), Tipo:tipo, Categoria:(tipo==='Pago'?'':cat), Comercio:$('fComercio').value.trim(), Monto:monto, 'Cuenta/Tarjeta':cuenta, MSI:'', Nota:$('fNota').value.trim(), Origen:(tipo==='Pago'?origen:'') };
+    if(['Pago','Ahorro','Retiro de ahorro','Traspaso'].includes(tipo) && !origen){ setFStatus('Elige de dónde salió el dinero.','error'); return; }
+    if(tipo==='Traspaso'&&cuenta===origen){setFStatus('El origen y el destino deben ser diferentes.','error');return;}
+    const fila={ Fecha:fecha, Mes:fecha.slice(0,7), Tipo:tipo, Categoria:(tipo==='Gasto'?cat:''), Comercio:$('fComercio').value.trim(), Monto:monto, 'Cuenta/Tarjeta':cuenta, MSI:'', Nota:$('fNota').value.trim(), Origen:(['Pago','Ahorro','Retiro de ahorro','Traspaso'].includes(tipo)?origen:'') };
     $('fGuardar').disabled=true; setFStatus('Guardando...','loading');
     try{
       const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({clave:claveEnMemoria,accion:'agregar',fila:fila})});
