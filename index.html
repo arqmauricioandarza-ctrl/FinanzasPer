@@ -220,6 +220,7 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
           <div class="controls"><select id="selMes"></select><button class="addbtn" id="btnAgregar">+ Registrar gasto</button></div>
         </div>
         <div class="kpis" id="kpis"></div>
+        <div class="panel" id="fixedBudget"></div>
         <div class="panel" id="planTarjetas"></div>
         <div class="grid2">
           <div class="panel"><h2>En qué gastaste</h2><div id="cats"></div></div>
@@ -241,6 +242,7 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
           <div class="tbl-wrap"><table id="resCuentas"></table></div>
           <div class="footnote">Tarjetas incluye crédito y débito. Las transferencias y las cuentas sin clasificar se muestran por separado. Los pagos de tarjeta no se vuelven a contar como gastos.</div>
         </div>
+        <div class="panel" id="resFixedBudget"></div>
         <div class="panel" id="resAhorro"></div>
         <div class="panel" id="resPlanTarjetas"></div>
         <div class="kpis" id="resKpis"></div>
@@ -437,6 +439,7 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
     k.push(`<div class="kpi"><div class="k-label">Gasto del mes</div><div class="k-val">${fmt.format(gasto)}</div><div class="k-sub">${gastosMes.length} movimiento${gastosMes.length===1?'':'s'}</div></div>`);
     k.push(`<div class="kpi"><div class="k-label">Categoría principal</div><div class="k-val" style="font-size:20px">${topCat?topCat[0]:'—'}</div><div class="k-sub">${topCat?fmt.format(topCat[1]):'sin gastos'}</div></div>`);
     $('kpis').innerHTML=k.join('');
+    $('fixedBudget').innerHTML=fixedBudgetHTML(MES_SEL);
     $('planTarjetas').innerHTML=planTarjetasHTML();
 
     if(cats.length){const max=cats[0][1]||1;
@@ -475,6 +478,28 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
     $('footnote').textContent=`Actualizado a las ${hora}. Los saldos actuales incluyen compras y pagos registrados después de la última conciliación. El patrimonio se actualiza manualmente.`;
   }
 
+  function presupuestoFijo(mes){
+    const config=DATOS.Config||[];
+    const valor=(nombre,def)=>{const r=config.find(r=>norm(r[0]).toLowerCase()===nombre.toLowerCase());return r?r[1]:def;};
+    const indice=m=>{const p=/^(\d{4})-(\d{2})/.exec(String(m));return p?+p[1]*12+(+p[2]-1):null;};
+    const inicio=norm(valor('Mercedes primer mes','2026-03')),plazo=num(valor('Mercedes mensualidades',18));
+    const inicioIdx=indice(inicio),mesIdx=indice(mes),numero=mesIdx===null||inicioIdx===null?0:mesIdx-inicioIdx+1;
+    const finIdx=inicioIdx+plazo-1,fin=Math.floor(finIdx/12)+'-'+String(finIdx%12+1).padStart(2,'0');
+    const activo=numero>=1&&numero<=plazo;
+    const conceptos=[['Renta del departamento','Renta depa','Compromiso mensual'],['Mercedes','Coche',activo?'Mensualidad programada '+numero+' de '+plazo:numero>plazo?'Plazo terminado':'Todavía no inicia'],['Mantenimiento del departamento','Mantenimiento Depa','Compromiso mensual'],['Limpieza','Limpieza','Estimado mensual; puede variar']];
+    const rows=conceptos.map(([nombre,clave,nota])=>{const r=config.find(r=>norm(r[0]).toLowerCase()===clave.toLowerCase());const habilitado=r&&norm(r[3]).toLowerCase()==='si';return {nombre,nota,monto:habilitado&&(clave!=='Coche'||activo)?num(r[1]):0};});
+    const total=rows.reduce((a,r)=>a+r.monto,0),presupuesto=getPresupuesto();
+    return {mes,rows,total,presupuesto,variables:presupuesto-total,fin,numero,plazo,cuota:num(valor('Coche',0))};
+  }
+  function fixedBudgetHTML(periodo){
+    const mes=periodo==='todos'?fechaHoy().slice(0,7):periodo,p=presupuestoFijo(mes);
+    const k=(t,v,sub)=>`<div class="kpi"><div class="k-label">${t}</div><div class="k-val">${fmt.format(v)}</div><div class="k-sub">${sub}</div></div>`;
+    return `<h2>Tus compromisos mensuales</h2><div class="sub">${labelMes(mes)} · presupuesto personal</div><div class="kpis">${k('Presupuesto del mes',p.presupuesto,'Límite mensual que definiste')}${k('Gastos fijos previstos',p.total,'Renta, coche, mantenimiento y limpieza')}${k('Asignado a gastos variables',p.variables,'Presupuesto menos gastos fijos; antes de gastar')}</div>
+      <div class="tbl-wrap"><table><thead><tr><th>Compromiso</th><th>Detalle</th><th class="r">Previsto en el mes</th></tr></thead><tbody>${p.rows.map(r=>`<tr><td>${r.nombre}</td><td>${r.nota}</td><td class="r mono">${fmt.format(r.monto)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="note" style="margin-top:18px">Mercedes: ${p.plazo} mensualidades desde marzo de 2026, contando marzo como la primera. Última mensualidad prevista: <b>${labelMes(p.fin)}</b>. Después se libera la cuota de ${fmt.format(p.cuota)} al mes. Este calendario no confirma que los pagos se hayan realizado.</div>
+      <div class="footnote">Base provisional: servicios, suscripciones y clases quedan dentro de la bolsa variable hasta confirmar sus importes personales y periodicidad. Limpieza usa el estimado de Config.</div>
+      <div class="footnote">Este apartado reparte tu presupuesto; no crea gastos ni descuenta otra vez compras registradas. Los pagos y saldos de tarjetas se muestran aparte para planear cuándo pagar: no se suman a estos gastos fijos. La bolsa variable no es saldo bancario disponible ni el restante después de tus compras.</div>`;
+  }
   function planTarjetas(){
     const mes=fechaHoy().slice(0,7),tarjetas=getTarjetas().filter(esCredito);
     const nombres=new Set(tarjetas.map(t=>t.nombre));
@@ -487,10 +512,10 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
     const p=planTarjetas(),porcentaje=p.presupuesto>0?p.comprometido/p.presupuesto*100:0;
     const kpi=(titulo,valor,detalle)=>`<div class="kpi"><div class="k-label">${titulo}</div><div class="k-val">${fmt.format(valor)}</div><div class="k-sub">${detalle}</div></div>`;
     return `<h2>Para pagar tus tarjetas a fin de mes</h2><div class="sub">Plan actual · ${labelMes(p.mes)} · saldos acumulados, aunque la compra sea de otro mes</div>
-      <div class="kpis">${kpi('Pendiente para liquidar',p.pendiente,'Reserva necesaria con los saldos actuales')}${kpi('Ya pagado este mes',p.pagado,'Pagos de tarjeta registrados; no son gastos nuevos')}${kpi('Comprometido en tarjetas',p.comprometido,porcentaje.toFixed(1)+'% de '+fmt.format(p.presupuesto))}${kpi('Margen antes de otros gastos',p.margen,'Presupuesto menos pendiente y pagos del mes')}</div>
+      <div class="kpis">${kpi('Pendiente para liquidar',p.pendiente,'Reserva necesaria con los saldos actuales')}${kpi('Ya pagado este mes',p.pagado,'Pagos de tarjeta registrados; no son gastos nuevos')}${kpi('Comprometido en tarjetas',p.comprometido,porcentaje.toFixed(1)+'% de '+fmt.format(p.presupuesto))}</div>
       <div class="k-bar"><div style="width:${Math.max(0,Math.min(100,porcentaje))}%;background:${porcentaje>=100?'var(--red)':'var(--accent)'}"></div></div>
       <div class="tbl-wrap"><table><thead><tr><th>Tarjeta</th><th class="r">Pendiente actual</th></tr></thead><tbody>${p.tarjetas.map(t=>`<tr><td>${textoSeguro(t.nombre)}</td><td class="r mono">${fmt.format(t.ajustado)}</td></tr>`).join('')}</tbody></table></div>
-      <div class="footnote">Solo crédito: efectivo, débito y transferencias quedan fuera de este plan. El margen no es dinero libre para todos tus gastos. Las compras nuevas aumentan el pendiente y los pagos lo reducen, sin volver a sumar las compras del mes. Los pagos realizados siguen contando en el presupuesto hasta terminar el mes.</div>
+      <div class="footnote">Solo crédito: efectivo, débito y transferencias quedan fuera de este plan. Este pendiente no se suma a los compromisos del presupuesto: puede contener compras ya incluidas en ellos. Las compras nuevas aumentan el pendiente y los pagos lo reducen, sin volver a sumar las compras del mes. Los pagos realizados siguen contando en el presupuesto hasta terminar el mes.</div>
       <div class="footnote">Es una reserva para liquidar el saldo acumulado, no el pago exigido por el banco ni una proyección de compras futuras. Revisa las fechas límite y mensualidades en tus estados de cuenta. Este bloque siempre muestra el plan actual, incluso al consultar gastos de meses anteriores.</div>`;
   }
 
@@ -553,6 +578,7 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
     $('btnIngreso').addEventListener('click',()=>{abrirModal();$('fTipo').value='Ingreso';ajustarFormulario();});
   }
   function renderPagosResumen(){
+    $('resFixedBudget').innerHTML=fixedBudgetHTML($('resMes').value);
     renderAhorro();
     const periodo=$('resMes').value;const {grupos,cuentas,total}=desglosePagos(periodo);
     const nombres=['Tarjetas','Efectivo',...['Transferencias','Sin clasificar'].filter(n=>grupos[n]!==0)];
