@@ -191,6 +191,7 @@
           <div class="controls"><select id="selMes"></select><button class="addbtn" id="btnAgregar">+ Registrar gasto</button></div>
         </div>
         <div class="kpis" id="kpis"></div>
+        <div class="panel" id="planTarjetas"></div>
         <div class="grid2">
           <div class="panel"><h2>En qué gastaste</h2><div id="cats"></div></div>
           <div class="panel"><h2>Tus tarjetas</h2><div id="cards"></div></div>
@@ -211,6 +212,7 @@
           <div class="tbl-wrap"><table id="resCuentas"></table></div>
           <div class="footnote">Tarjetas incluye crédito y débito. Las transferencias y las cuentas sin clasificar se muestran por separado. Los pagos de tarjeta no se vuelven a contar como gastos.</div>
         </div>
+        <div class="panel" id="resPlanTarjetas"></div>
         <div class="kpis" id="resKpis"></div>
         <div class="panel"><h2>Gasto total por mes</h2><div class="chart" id="chart"></div></div>
       </section>
@@ -350,14 +352,19 @@
   function pagosTarjeta(card,since){const st=tparse(since);return getMovs().filter(m=>esTipo(m,'pago')&&m.cuenta===card).filter(m=>{if(st===null)return true;const ft=tparse(m.fecha);return ft===null?true:ft>st;}).reduce((a,m)=>a+m.monto,0);}
   function gastosTarjetaDespues(card,since){const st=tparse(since);if(st===null)return 0;return getMovs().filter(m=>esTipo(m,'gasto')&&m.cuenta===card).filter(m=>{const ft=tparse(m.fecha);return ft===null?false:ft>st;}).reduce((a,m)=>a+m.monto,0);}
 
+  const esCredito=t=>/cr[eé]dito/i.test(t.tipo);
+  const netoTarjeta=card=>getMovs().filter(m=>m.cuenta===card).reduce((a,m)=>a+(esTipo(m,'gasto')?m.monto:esTipo(m,'pago')?-m.monto:0),0);
   function getTarjetas(){
     const h=DATOS.Tarjetas;if(!h||!h.length)return[];const c=idx(h);
     return filas(h).map(r=>{
       const base=num(r[c['Saldo pendiente actual']]);
       const ult=norm(r[c['Ultima actualizacion']]);
       const nombre=norm(r[c['Tarjeta']]);
+      const incluido=r[c['Neto movimientos incluido']];
+      const conciliado=typeof incluido==='number' && norm(r[c['Fecha de conciliacion']]).slice(0,10)===ult.slice(0,10);
+      const cambio=conciliado?netoTarjeta(nombre)-incluido:gastosTarjetaDespues(nombre,ult)-pagosTarjeta(nombre,ult);
       return {nombre,tipo:norm(r[c['Tipo']]),base,ult,diaPago:r[c['Dia de pago']],
-        ajustado:Math.max(0,base-pagosTarjeta(nombre,ult)+gastosTarjetaDespues(nombre,ult))};
+        ajustado:Math.max(0,Math.round((base+cambio)*100)/100)};
     }).filter(t=>t.nombre);
   }
   function getPatrimonio(){
@@ -389,21 +396,14 @@
     const gasto=gastosMes.reduce((a,m)=>a+m.monto,0);
     const porCat={};gastosMes.forEach(m=>porCat[m.cat]=(porCat[m.cat]||0)+m.monto);
     const cats=Object.entries(porCat).sort((a,b)=>b[1]-a[1]);const topCat=cats[0]||null;
-    const pres=getPresupuesto();const pct=pres>0?gasto/pres:null;
-    const tarjetas=getTarjetas();const deuda=tarjetas.reduce((a,t)=>a+t.ajustado,0);
+    const tarjetas=getTarjetas();
 
     $('subMes').textContent=labelMes(MES_SEL);
     const k=[];
     k.push(`<div class="kpi"><div class="k-label">Gasto del mes</div><div class="k-val">${fmt.format(gasto)}</div><div class="k-sub">${gastosMes.length} movimiento${gastosMes.length===1?'':'s'}</div></div>`);
-    if(pct!==null){const p=Math.min(100,Math.round(pct*100));const col=pct>=1?'var(--red)':(pct>=0.9?'var(--amber)':'var(--accent)');
-      k.push(`<div class="kpi"><div class="k-label">Presupuesto usado</div><div class="k-val">${Math.round(pct*100)}%</div><div class="k-sub">${fmt.format(gasto)} de ${fmt.format(pres)}</div><div class="k-bar"><div style="width:${p}%;background:${col}"></div></div></div>`);
-    } else k.push(`<div class="kpi"><div class="k-label">Presupuesto usado</div><div class="k-val" style="color:var(--muted)">—</div><div class="k-sub">Defínelo en Config</div></div>`);
-    if(pct!==null){ const rest=pres-gasto;
-      k.push(`<div class="kpi"><div class="k-label">Te queda del mes</div><div class="k-val" style="color:${rest>=0?'var(--green)':'var(--red)'}">${fmt.format(rest)}</div><div class="k-sub">para gastar sin pasarte</div></div>`);
-    }
-    k.push(`<div class="kpi"><div class="k-label">Deuda en tarjetas</div><div class="k-val" style="color:var(--accent)">${fmt.format(deuda)}</div><div class="k-sub">después de tus pagos</div></div>`);
     k.push(`<div class="kpi"><div class="k-label">Categoría principal</div><div class="k-val" style="font-size:20px">${topCat?topCat[0]:'—'}</div><div class="k-sub">${topCat?fmt.format(topCat[1]):'sin gastos'}</div></div>`);
     $('kpis').innerHTML=k.join('');
+    $('planTarjetas').innerHTML=planTarjetasHTML();
 
     if(cats.length){const max=cats[0][1]||1;
       $('cats').innerHTML=cats.map(([n,v])=>{const w=Math.max(2,Math.round(v/max*100));const pc=gasto>0?Math.round(v/gasto*100):0;
@@ -414,12 +414,10 @@
       $('cards').innerHTML=tarjetas.map(t=>{
         const credito=/cr[eé]dito/i.test(t.tipo)||(!/efectivo|d[eé]bito/i.test(t.tipo)&&t.base>0);
         let pill='';
-        if(credito){const d=diasParaPago(t.diaPago);
-          if(t.ajustado<=0) pill=`<span class="pill ok">pagada</span>`;
-          else if(d!==null){const cls=d<=3?'rojo':(d<=7?'ambar':'muted');const txt=d===0?'paga hoy':(d===1?'paga mañana':`paga en ${d} días`);pill=`<span class="pill ${cls}">${txt}</span>`;}
-        } else pill=`<span class="pill muted">${t.tipo||'cuenta'}</span>`;
+        if(credito) pill=t.ajustado<=0?'<span class="pill ok">sin pendiente</span>':'<span class="pill ambar">por cubrir</span>';
+        else pill=`<span class="pill muted">${t.tipo||'cuenta'}</span>`;
         const cruce=credito?`<div class="t-meta">Gastado en ${labelCorto(MES_SEL)}: ${fmt.format(gastoTarjetaMes(t.nombre,MES_SEL))}</div>`:'';
-        const meta=t.diaPago?`Día de pago: ${parseInt(t.diaPago,10)||'—'}`:(t.tipo||'');
+        const meta=credito?`Saldo confirmado: ${fechaCorta(t.ult)} · ${t.diaPago?'Día de pago configurado: '+parseInt(t.diaPago,10):'Sin día de pago configurado'}`:(t.tipo||'');
         return `<div class="tarj"><div><div class="t-name">${t.nombre}</div><div class="t-meta">${meta}</div>${cruce}</div><div class="t-right"><div class="t-saldo">${t.ajustado>0?fmt.format(t.ajustado):'—'}</div>${pill}</div></div>`;
       }).join('');
     } else $('cards').innerHTML=`<div class="empty">No hay tarjetas registradas.</div>`;
@@ -440,7 +438,26 @@
     } else $('movTable').innerHTML=`<tbody><tr><td><div class="empty">Sin movimientos en este mes.</div></td></tr></tbody>`;
 
     const hora=new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});
-    $('footnote').textContent=`Actualizado a las ${hora}. La deuda y las tarjetas reflejan tus pagos registrados (Tipo = Pago).`;
+    $('footnote').textContent=`Actualizado a las ${hora}. Los saldos actuales incluyen compras y pagos registrados después de la última conciliación. El patrimonio se actualiza manualmente.`;
+  }
+
+  function planTarjetas(){
+    const mes=fechaHoy().slice(0,7),tarjetas=getTarjetas().filter(esCredito);
+    const nombres=new Set(tarjetas.map(t=>t.nombre));
+    const pendiente=tarjetas.reduce((a,t)=>a+t.ajustado,0);
+    const pagado=getMovs().filter(m=>esTipo(m,'pago')&&m.mes===mes&&nombres.has(m.cuenta)).reduce((a,m)=>a+m.monto,0);
+    const comprometido=pendiente+pagado,presupuesto=getPresupuesto();
+    return {mes,tarjetas,pendiente,pagado,comprometido,presupuesto,margen:presupuesto-comprometido};
+  }
+  function planTarjetasHTML(){
+    const p=planTarjetas(),porcentaje=p.presupuesto>0?p.comprometido/p.presupuesto*100:0;
+    const kpi=(titulo,valor,detalle)=>`<div class="kpi"><div class="k-label">${titulo}</div><div class="k-val">${fmt.format(valor)}</div><div class="k-sub">${detalle}</div></div>`;
+    return `<h2>Para pagar tus tarjetas a fin de mes</h2><div class="sub">Plan actual · ${labelMes(p.mes)} · saldos acumulados, aunque la compra sea de otro mes</div>
+      <div class="kpis">${kpi('Pendiente para liquidar',p.pendiente,'Reserva necesaria con los saldos actuales')}${kpi('Ya pagado este mes',p.pagado,'Pagos de tarjeta registrados; no son gastos nuevos')}${kpi('Comprometido en tarjetas',p.comprometido,porcentaje.toFixed(1)+'% de '+fmt.format(p.presupuesto))}${kpi('Margen antes de otros gastos',p.margen,'Presupuesto menos pendiente y pagos del mes')}</div>
+      <div class="k-bar"><div style="width:${Math.max(0,Math.min(100,porcentaje))}%;background:${porcentaje>=100?'var(--red)':'var(--accent)'}"></div></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Tarjeta</th><th class="r">Pendiente actual</th></tr></thead><tbody>${p.tarjetas.map(t=>`<tr><td>${textoSeguro(t.nombre)}</td><td class="r mono">${fmt.format(t.ajustado)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="footnote">Solo crédito: efectivo, débito y transferencias quedan fuera de este plan. El margen no es dinero libre para todos tus gastos. Las compras nuevas aumentan el pendiente y los pagos lo reducen, sin volver a sumar las compras del mes. Los pagos realizados siguen contando en el presupuesto hasta terminar el mes.</div>
+      <div class="footnote">Es una reserva para liquidar el saldo acumulado, no el pago exigido por el banco ni una proyección de compras futuras. Revisa las fechas límite y mensualidades en tus estados de cuenta. Este bloque siempre muestra el plan actual, incluso al consultar gastos de meses anteriores.</div>`;
   }
 
   // ===== RESUMEN =====
@@ -483,6 +500,7 @@
       (cuentas.length?cuentas.map(c=>`<tr><td>${textoSeguro(c.cuenta)}</td><td>${c.grupo}</td><td class="r mono">${fmt.format(c.total)}</td></tr>`).join(''):'<tr><td colspan="3" class="empty">Sin gastos en este periodo.</td></tr>')+'</tbody>';
   }
   function renderResumen(){
+    $('resPlanTarjetas').innerHTML=planTarjetasHTML();
     const selector=$('resMes'), previo=selector.value;
     const meses=[...new Set([fechaHoy().slice(0,7),...getMovs().map(m=>m.mes).filter(m=>/^\d{4}-\d{2}$/.test(m))])].sort().reverse();
     opciones(selector,meses);[...selector.options].forEach(o=>o.textContent=labelMes(o.value));
