@@ -337,7 +337,7 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
 <details><summary>SALUD Y CUIDADO PERSONAL</summary><p>Consultas, medicinas, nutrióloga, estudios, higiene y cuidado personal.</p></details>
 <details><summary>SUSCRIPCIONES</summary><p>Apps, software, streaming, membresías y planes como Rappi Pro.</p></details>
 <details><summary>VIAJES</summary><p>Vuelos, hospedaje y gastos del viaje. Anota el destino en el concepto; Miami y NYC se agrupan aquí.</p></details>
-<details><summary>ARSODECK</summary><p>Gastos del negocio pagados por ti. Mantener aquí aunque sean comida, transporte o servicios.</p></details>
+<details><summary>IPADE</summary><p>Todos los gastos personales durante la estancia del IPADE en CDMX: vuelos, hospedaje, Ubers, comidas y salidas. Usa IPADE en vez de Viajes, Restaurantes o Transporte para esos gastos.</p></details>
 <details><summary>COMISIONES E INTERESES</summary><p>Comisiones, anualidades, penalizaciones e intereses bancarios. Pagar tarjeta usa Tipo = Pago.</p></details>
 <details><summary>OTROS GASTOS</summary><p>Solo gastos excepcionales o todavía sin identificar; escribir concepto claro para revisarlos.</p></details>
 <h3>Ejemplos rápidos</h3><ul class="guide-examples">
@@ -346,7 +346,7 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
 <li>Uber para moverte → <strong>Transporte y auto</strong>.</li>
 <li>Cinépolis, boletos y palomitas → <strong>Cine y entretenimiento</strong>.</li>
 <li>Dinero a las señoras para despensa → <strong>Súper</strong>; su pago por limpiar → <strong>Limpieza</strong>.</li></ul>
-<p class="guide-note"><strong>Para evitar cruces:</strong> si es del negocio, usa Arsodeck. Si es personal y forma parte de un viaje, usa Viajes y escribe el destino en el concepto. Para los demás gastos, elige su categoría específica.</p>
+<p class="guide-note"><strong>Para evitar cruces:</strong> los gastos de Arso se llevan en su otro Excel. Si es de tu estancia del IPADE, usa IPADE. Si es otro viaje personal, usa Viajes y escribe el destino en el concepto. Para los demás gastos, elige su categoría específica.</p>
 <p class="guide-note"><strong>Pagar una tarjeta no es un gasto nuevo.</strong> En el dashboard elige Tipo: Pago de tarjeta. El atajo Registrar gasto es para compras. Si las compras de Japón ya están registradas, no vuelvas a registrar sus mensualidades como gastos. Los intereses y comisiones sí van por separado.</p>
   </dialog>
 
@@ -488,17 +488,52 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
     const activo=numero>=1&&numero<=plazo;
     const conceptos=[['Renta del departamento','Renta depa','Compromiso mensual'],['Mercedes','Coche',activo?'Mensualidad programada '+numero+' de '+plazo:numero>plazo?'Plazo terminado':'Todavía no inicia'],['Mantenimiento del departamento','Mantenimiento Depa','Compromiso mensual'],['Limpieza','Limpieza','Estimado mensual; puede variar']];
     const rows=conceptos.map(([nombre,clave,nota])=>{const r=config.find(r=>norm(r[0]).toLowerCase()===clave.toLowerCase());const habilitado=r&&norm(r[3]).toLowerCase()==='si';return {nombre,nota,monto:habilitado&&(clave!=='Coche'||activo)?num(r[1]):0};});
+    const semanal=num(valor('Limpieza semanal',0));
+    if(semanal){const [y,m]=mes.split('-').map(Number);let viernes=0;for(let d=1;d<=new Date(y,m,0).getDate();d++)if(new Date(y,m-1,d).getDay()===5)viernes++;
+      const limpieza=rows.find(r=>r.nombre==='Limpieza');if(limpieza){limpieza.monto=viernes*semanal;limpieza.nota=viernes+' viernes × '+fmt.format(semanal);}}
     const total=rows.reduce((a,r)=>a+r.monto,0),presupuesto=getPresupuesto();
     return {mes,rows,total,presupuesto,variables:presupuesto-total,fin,numero,plazo,cuota:num(valor('Coche',0))};
   }
+  function planMesCompleto(mes){
+    const p=presupuestoFijo(mes),config=DATOS.Config||[];
+    const valor=(nombre,def=0)=>{const r=config.find(r=>norm(r[0]).toLowerCase()===nombre.toLowerCase());return r?r[1]:def;};
+    const [year,month]=mes.split('-').map(Number),semanas=new Date(year,month,0).getDate()/7;
+    const inicio=norm(valor('IPADE primer mes presupuesto','')),plazo=num(valor('IPADE meses presupuesto',0));
+    const [iy,im]=inicio.split('-').map(Number),numero=(year-iy)*12+month-im;
+    const ipadeActivo=Number.isFinite(numero)&&numero>=0&&numero<plazo;
+    const fuera=ipadeActivo?num(valor('IPADE semanas fuera',1)):0;
+    const rows=p.rows.map(r=>({...r,plan:r.monto,actual:0,fuente:r.nombre==='Limpieza'?'Confirmado; viernes reales':'Compromiso mensual'}));
+    rows.push({nombre:'Súper en casa',plan:Math.max(0,semanas-fuera)*num(valor('Super semanal casa',0)),nota:'Semanas del mes menos '+fuera+' semana(s) fuera; estancia provisional',fuente:'Confirmado por semana'},
+      {nombre:'Luz, internet y gas',plan:num(valor('Luz'))+num(valor('Internet'))+num(valor('Gas')),nota:'Luz '+fmt.format(num(valor('Luz')))+' + internet '+fmt.format(num(valor('Internet')))+' + gas '+fmt.format(num(valor('Gas'))),fuente:'Luz e internet confirmados; gas: reserva anterior'},
+      {nombre:'Suscripciones',plan:num(valor('Suscripciones')),nota:'Reserva mensual personal',fuente:'Confirmado'},
+      {nombre:'Deporte y clases',plan:num(valor('Deporte clase'))*num(valor('Deporte clases por semana'))*52/12,nota:'Dos clases por semana; promedio anual 52/12',fuente:'Confirmado; estimación mensual'},
+      {nombre:'IPADE',plan:ipadeActivo?num(valor('IPADE mensual')):0,nota:ipadeActivo?'Referencia noviembre; no incluye colegiatura no registrada':'Fuera del horizonte presupuestado',fuente:'Estimación inicial; horizonte de 15 meses provisional'},
+      {nombre:'Restaurantes y delivery en casa',plan:num(valor('Restaurantes')),nota:'Excluye gastos clasificados como IPADE',fuente:'Reserva anterior por revisar'},
+      {nombre:'Otros personales y compras',plan:num(valor('Otros gastos')),nota:'Gasolina, salud, salidas, viajes personales y compras extra',fuente:'Reserva anterior por desglosar'},
+      {nombre:'Ahorro para viajes',plan:num(valor('Ahorro viajes')),nota:'Reserva de ahorro, no gasto ni IPADE',fuente:'Reserva anterior por confirmar'});
+    rows.forEach(r=>{r.actual=0;r.plan=Math.round(r.plan*100)/100;});
+    const porNombre=n=>rows.find(r=>r.nombre===n);
+    const ms=getMovs().filter(m=>m.mes===mes&&esTipo(m,'gasto')&&!['ARSODECK','NEURAGATE'].includes(m.cat));
+    for(const m of ms){let n='Otros personales y compras';const c=m.comercio.toLowerCase();
+      if(m.cat==='IPADE')n='IPADE';
+      else if(m.cat==='HOGAR'&&/renta/.test(c))n='Renta del departamento';
+      else if(m.cat==='HOGAR'&&/mantenim/.test(c))n='Mantenimiento del departamento';
+      else if(m.cat==='TRANSPORTE Y AUTO'&&(/pago.*mercedes|mensualidad.*mercedes/.test(c)||(c.includes('mercedes')&&m.monto>20000)))n='Mercedes';
+      else n=({'LIMPIEZA':'Limpieza','SUPER':'Súper en casa','SERVICIOS':'Luz, internet y gas','SUSCRIPCIONES':'Suscripciones','DEPORTE Y CLASES':'Deporte y clases','RESTAURANTES Y CAFES':'Restaurantes y delivery en casa','COMIDA A DOMICILIO':'Restaurantes y delivery en casa'})[m.cat]||n;
+      porNombre(n).actual+=m.monto;
+    }
+    rows.forEach(r=>{r.restante=Math.max(0,r.plan-r.actual);r.proyectado=Math.max(r.plan,r.actual);});
+    const previsto=rows.reduce((a,r)=>a+r.plan,0),proyectado=rows.reduce((a,r)=>a+r.proyectado,0),gastado=ms.reduce((a,m)=>a+m.monto,0);
+    return {...p,rows,previsto,proyectado,gastado,margen:p.presupuesto-proyectado};
+  }
   function fixedBudgetHTML(periodo){
-    const mes=periodo==='todos'?fechaHoy().slice(0,7):periodo,p=presupuestoFijo(mes);
+    const mes=periodo==='todos'?fechaHoy().slice(0,7):periodo,p=planMesCompleto(mes);
     const k=(t,v,sub)=>`<div class="kpi"><div class="k-label">${t}</div><div class="k-val">${fmt.format(v)}</div><div class="k-sub">${sub}</div></div>`;
-    return `<h2>Tus compromisos mensuales</h2><div class="sub">${labelMes(mes)} · presupuesto personal</div><div class="kpis">${k('Presupuesto del mes',p.presupuesto,'Límite mensual que definiste')}${k('Gastos fijos previstos',p.total,'Renta, coche, mantenimiento y limpieza')}${k('Asignado a gastos variables',p.variables,'Presupuesto menos gastos fijos; antes de gastar')}</div>
-      <div class="tbl-wrap"><table><thead><tr><th>Compromiso</th><th>Detalle</th><th class="r">Previsto en el mes</th></tr></thead><tbody>${p.rows.map(r=>`<tr><td>${r.nombre}</td><td>${r.nota}</td><td class="r mono">${fmt.format(r.monto)}</td></tr>`).join('')}</tbody></table></div>
-      <div class="note" style="margin-top:18px">Mercedes: ${p.plazo} mensualidades desde marzo de 2026, contando marzo como la primera. Última mensualidad prevista: <b>${labelMes(p.fin)}</b>. Después se libera la cuota de ${fmt.format(p.cuota)} al mes. Este calendario no confirma que los pagos se hayan realizado.</div>
-      <div class="footnote">Base provisional: servicios, suscripciones y clases quedan dentro de la bolsa variable hasta confirmar sus importes personales y periodicidad. Limpieza usa el estimado de Config.</div>
-      <div class="footnote">Este apartado reparte tu presupuesto; no crea gastos ni descuenta otra vez compras registradas. Los pagos y saldos de tarjetas se muestran aparte para planear cuándo pagar: no se suman a estos gastos fijos. La bolsa variable no es saldo bancario disponible ni el restante después de tus compras.</div>`;
+    return `<h2>Lo que necesitas reservar para el mes</h2><div class="sub">${labelMes(mes)} · gastos fijos, habituales y reservas</div><div class="kpis">${k('Presupuesto mensual',p.presupuesto,'Tu límite personal')}${k('Mes completo estimado',p.proyectado,'Lo gastado + lo que todavía debes reservar')}${k('Margen provisional para extras',p.margen,p.margen<0?'Las reservas exceden tu presupuesto':'Antes de deudas anteriores y reservas sin confirmar')}</div>
+      <div class="note"><b>${p.margen<0?'El plan actual rebasa el límite.':'Este margen todavía es provisional.'}</b> Incluye las reservas anteriores de restaurantes, otros gastos y ahorro para viajes. Falta confirmar colegiatura u otros pagos del IPADE y mensualidades anteriores pendientes. No lo tomes todavía como autorización para comprar una computadora.</div>
+      <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Concepto</th><th class="r">Previsto</th><th class="r">Gastado</th><th class="r">Falta reservar</th><th>Base de cálculo</th></tr></thead><tbody>${p.rows.map(r=>`<tr><td>${r.nombre}</td><td class="r mono">${fmt.format(r.plan)}</td><td class="r mono">${r.nombre==='Ahorro para viajes'?'—':fmt.format(r.actual)}</td><td class="r mono">${fmt.format(r.restante)}</td><td>${r.nota}<br><small>${r.fuente}</small></td></tr>`).join('')}</tbody></table></div>
+      <div class="footnote">No se suman gastos y presupuesto dos veces: cada partida usa el mayor entre lo previsto y lo ya gastado. Los pagos de tarjeta no son nuevas compras; sus saldos se muestran aparte. Las deudas de otros meses pueden requerir dinero adicional aunque este presupuesto cierre. Arso y Neuragate quedan fuera de esta estimación personal.</div>
+      <div class="footnote">Mercedes: última mensualidad prevista ${labelMes(p.fin)}, contando marzo de 2026 como la primera de ${p.plazo}. Limpieza se reserva por viernes real. Súper solo cubre semanas en casa; ajusta las semanas fuera según tu estancia. El ahorro para viajes sigue reservado completo hasta confirmar si lo mantienes.</div>`;
   }
   function planTarjetas(){
     const mes=fechaHoy().slice(0,7),tarjetas=getTarjetas().filter(esCredito);
@@ -763,7 +798,7 @@ body.liquid .category-guide{background:linear-gradient(145deg,#405964,#213b46);c
   function opciones(sel,items,ph){ sel.innerHTML=''; if(ph){const o=document.createElement('option');o.value='';o.textContent=ph;sel.appendChild(o);} items.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o);}); }
   function distinct(arr){ const o=[]; arr.forEach(v=>{ if(v && o.indexOf(v)===-1) o.push(v); }); return o; }
   function listaCuentas(){ let t=getTarjetas().map(x=>x.nombre).filter(Boolean); if(!t.length)t=['BBVA','BBVA debito','Banamex','AMEX','Santander Azul','Efectivo']; ['Transferencia'].forEach(x=>{if(t.indexOf(x)===-1)t.push(x);}); return t; }
-  function listaCategorias(){ const h=DATOS&&DATOS.Categorias; let c=(h&&h.length>1)?filas(h).map(r=>norm(r[0])).filter(Boolean):[]; if(!c.length)c=distinct(getMovs().filter(m=>esTipo(m,'gasto')).map(m=>m.cat)); return c; }
+  function listaCategorias(){ const h=DATOS&&DATOS.Categorias; let c=(h&&h.length>1)?filas(h).map(r=>norm(r[0])).filter(Boolean):[]; if(!c.length)c=distinct(getMovs().filter(m=>esTipo(m,'gasto')).map(m=>m.cat)); return c.filter(x=>!['ARSODECK','NEURAGATE'].includes(x)); }
   function listaLugares(){ let l=getPatrimonio().rows.map(p=>p.lugar).filter(Boolean); if(!l.length)l=['Efectivo Caja Fuerte','BBVA Personal','Ledger','Binance','Vector','Finamex']; return l; }
   function setFStatus(t,c){ const e=$('fStatus'); e.textContent=t||''; e.className='modal-status'+(c?' '+c:''); }
   function ajustarFormulario(){
